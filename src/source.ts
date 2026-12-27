@@ -4,6 +4,7 @@ import { createRegistry, openFolder, openZip, TextureLibrary,
 import { source1Engine } from '@gmvjs/source1'
 import type { RequestAssets, Surface, World } from './assets'
 import { mapName } from './replay.ts'
+import { sourcePropPose } from './source-prop-pose.ts'
 
 const registry = createRegistry([source1Engine])
 
@@ -81,6 +82,7 @@ export async function loadSource({ files, info }: RequestAssets, status: Report,
   const textures = new Map<string, NonNullable<Surface['image']>>()
   let missing = 0
   let firstFailure = ''
+  const posedProps = new Map<string, Uint8Array>()
 
   async function decode(main: VFile, id: 'source-bsp' | 'source-mdl') {
     const format = source1Engine.formats!.find(f => f.id === id)!
@@ -91,6 +93,16 @@ export async function loadSource({ files, info }: RequestAssets, status: Report,
         return find(archives, dir + file)?.arrayBuffer() ?? null
       },
       async readPath(path) {
+        if (id === 'source-bsp' && path.toLowerCase().endsWith('.vvd')) {
+          const cached = posedProps.get(path)
+          if (cached) return cached
+          const vertices = find(archives, path), header = find(archives, path.replace(/\.vvd$/i, '.mdl'))
+          if (vertices && header) {
+            const posed = sourcePropPose(new Uint8Array(await header.arrayBuffer()), new Uint8Array(await vertices.arrayBuffer()))
+            posedProps.set(path, posed)
+            return posed
+          }
+        }
         const file = find(archives, path)
         return file ? new Uint8Array(await file.arrayBuffer()) : null
       },

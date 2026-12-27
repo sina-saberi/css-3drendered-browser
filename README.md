@@ -40,6 +40,8 @@ Each command reads `cstrike/maps/<map>.bsp`, loose content and VPKs, then writes
 
 The GLB embeds diffuse PNGs, indexed geometry, material batches, supported static prop placements, sky faces and a secondary UV atlas when available. It retains native Source units and positions. The glTF root rotates from Z-up to Y-up. The viewer reverses that rotation once. Atlas data uses the occlusion slot with strength zero and an extras flag so the viewer can recover the full RGB baked lightmap. Generic glTF viewers can show different lighting.
 
+Source props with a self-contained, single-frame sequence-zero pose bake their authored bone transforms before placement. This corrects Inferno's elevator gate appearing edge-on above the stairs. Unsupported multi-frame, blended, streamed or delta poses retain the existing bind-pose fallback; moving doors are not reconstructed from demo animation state. Rebuild an existing map GLB after updating the converter, then reload the viewer and reopen the demo. `node --test tools/test-source-prop-pose.mjs` checks pose skinning and unsupported-data fallbacks. Original game files are unchanged.
+
 ### Animated players and held models
 
 The three private outputs are already prepared on this machine. Restart the dev server if it was open while rebuilding, then reopen the demo. Existing map GLBs work without reconversion. The automatic loader also accepts `gear.glb` through **Add files**. Asset selection is local to this session.
