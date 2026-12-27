@@ -1,0 +1,29 @@
+{
+  "name": "css-replay-research",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "map": "node --max-old-space-size=6144 tools/map.mjs",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@gdrjs/core": "0.2.0",
+    "@gdrjs/css": "0.2.0",
+    "@gmvjs/core": "0.1.2",
+    "@gmvjs/source1": "0.1.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "latest",
+    "@vitejs/plugin-react": "^6",
+    "pngjs": "^7.0.0",
+    "typescript": "^6",
+    "vite": "^8"
+  }
+}

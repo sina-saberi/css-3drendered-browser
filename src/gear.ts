@@ -1,0 +1,75 @@
+import {
+  AdditiveBlending, Bone, Mesh, MeshBasicMaterial, OctahedronGeometry,
+  PropertyBinding, type Group, type Object3D,
+} from 'three'
+import type { Pose } from './replay'
+
+function modelKey(value: string, team: number) {
+  const id = value.trim().toLowerCase().replace(/^weapon_/, '')
+  if (id === 'knife') return team === 2 ? 'knife_t' : 'knife_ct'
+  if (id === 'mp5navy') return 'mp5'
+  if (id === 'glock18') return 'glock'
+  return id
+}
+
+export function wardrobe(root: Object3D, team: number, pack?: Group) {
+  const bones = new Map<string, Bone>()
+  root.traverse(node => {
+    if (node instanceof Bone) bones.set(node.name, node)
+  })
+
+  // Instances share the imported meshes/materials, but each belongs to one cloned skeleton.
+  const items = new Map<string, Object3D>()
+  const flash = new Mesh(new OctahedronGeometry(1), new MeshBasicMaterial({
+    color: 0xffdf95, transparent: true, depthWrite: false, blending: AdditiveBlending,
+  }))
+  flash.frustumCulled = false
+  let equipped: Object3D | undefined
+  let effect: Object3D | undefined
+  let lastKey = ''
+
+  function equip(key: string) {
+    if (lastKey === key) return
+    lastKey = key
+    if (equipped) equipped.visible = false
+    effect = undefined
+    equipped = items.get(key)
+    if (!equipped && key) {
+      const source = pack?.getObjectByProperty('name', 'css_' + key)
+      if (!source || source.userData.asset !== key || typeof source.userData.socket !== 'string') return
+      const socket = bones.get(PropertyBinding.sanitizeNodeName(source.userData.socket))
+      if (!socket) return
+      equipped = source.clone()
+      socket.add(equipped)
+      items.set(key, equipped)
+    }
+    if (!equipped) return
+    equipped.visible = true
+    effect = equipped.children.find(child => child.userData.cosmeticFlash)
+    effect?.add(flash)
+  }
+
+  function update(pose: Pose) {
+    const recorded = modelKey(pose.item, team)
+    const eventKey = pose.shot && modelKey(pose.shot.item, team)
+    const key = recorded || eventKey || ''
+    equip(key)
+    const profile: string | undefined = equipped?.userData.profile
+    const shot = pose.shot
+    const age = shot && eventKey === key && profile && !['gren', 'knife', 'c4'].includes(profile)
+      ? shot.age : undefined
+    flash.visible = !!effect && age !== undefined && age < 0.075
+    if (flash.visible && age !== undefined) {
+      const fade = 1 - age / 0.075
+      flash.material.opacity = fade
+      flash.scale.setScalar(2.5 + 3 * fade)
+    }
+    return { profile, age }
+  }
+
+  function dispose() {
+    flash.geometry.dispose()
+    flash.material.dispose()
+  }
+  return { update, dispose }
+}
