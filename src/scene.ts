@@ -4,6 +4,26 @@ import { disposeTree, type PreparedWorld } from './glb'
 import { actorClips, createActor } from './animation'
 import type { Pose } from './replay'
 import type { Mode } from './camera'
+import { FirstPerson } from './first-person'
+
+// Render against world depth before drawing the ordinary player materials.
+// The rim follows the animated surface without expanding into visible pixels.
+function xrayMaterial(color: number) {
+  const material = new T.MeshPhongMaterial({
+    color: 0x000000, emissive: color, specular: 0x000000,
+    transparent: true, opacity: 0.85, depthWrite: false,
+    depthFunc: T.GreaterDepth, fog: false,
+  })
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
+      diffuseColor.a *= mix(0.28, 1.0, rim);`,
+    )
+  }
+  return material
+}
 
 function marker(color: number) {
   const avatar = new T.Group()
@@ -138,6 +158,11 @@ export class Stage {
   private level = new T.Group()
   private lastFrame = ''
   private lastView = new T.Matrix4()
+  private firstPerson = new FirstPerson()
+  private xray = new Map([
+    [2, xrayMaterial(0xff3d48)],
+    [3, xrayMaterial(0x349dff)],
+  ])
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true })
@@ -147,6 +172,8 @@ export class Stage {
     sun.position.set(-2, -1, 3)
     const sky = new T.HemisphereLight(0xe4f2ff, 0xd7b295, 1.55)
     sky.position.set(0, 0, 1)
+    sun.layers.enableAll()
+    sky.layers.enableAll()
     this.scene.add(sun, sky)
   }
 
@@ -155,6 +182,7 @@ export class Stage {
     const { level, templates } = buildLevel(world)
     this.level = level
     this.gear = world.gear
+    this.firstPerson.setPack(world.gear)
     if (world.gear) {
       world.gear.visible = false
       level.add(world.gear)
@@ -186,11 +214,40 @@ export class Stage {
       actor.root.position.set(pose.x, pose.y, pose.z)
       actor.root.rotation.z = T.MathUtils.degToRad(pose.yaw)
       actor.animate(pose, time)
+      // Wardrobe updates can add equipment, so include newly attached meshes.
+      actor.root.traverse(node => node.layers.set(pose.team === 3 ? 2 : 1))
     }
-    this.renderer.render(this.scene, camera)
+    const layers = camera.layers.mask
+    const autoClear = this.renderer.autoClear
+    const background = this.scene.background
+    const override = this.scene.overrideMaterial
+    try {
+      // Only map geometry writes the depth used by the hidden-player pass.
+      camera.layers.set(0)
+      this.renderer.render(this.scene, camera)
+      this.renderer.autoClear = false
+      this.scene.background = null
+      for (const [team, material] of this.xray) {
+        camera.layers.set(team === 3 ? 2 : 1)
+        this.scene.overrideMaterial = material
+        this.renderer.render(this.scene, camera)
+      }
+      // Visible player fragments overwrite any overlapping hidden silhouette.
+      this.scene.overrideMaterial = override
+      camera.layers.set(1)
+      camera.layers.enable(2)
+      this.renderer.render(this.scene, camera)
+    } finally {
+      camera.layers.mask = layers
+      this.renderer.autoClear = autoClear
+      this.scene.background = background
+      this.scene.overrideMaterial = override
+    }
+    if (mode === 'Eyes') this.firstPerson.draw(this.renderer, camera.aspect, poses.get(selected))
   }
 
   private release() {
+    this.firstPerson.setPack()
     this.lastFrame = ''
     this.level.removeFromParent()
     for (const actor of this.actors.values()) actor.remove()
@@ -203,6 +260,8 @@ export class Stage {
 
   dispose() {
     this.release()
+    this.firstPerson.dispose()
+    for (const material of this.xray.values()) material.dispose()
     this.renderer.dispose()
   }
 }

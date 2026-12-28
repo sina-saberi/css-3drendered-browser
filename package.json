@@ -3,13 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "node tools/patch-gdr.mjs",
     "dev": "vite",
+    "assets:prepare": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/prepare-assets.ps1",
     "map": "node --max-old-space-size=6144 tools/map.mjs",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
     "@gdrjs/core": "0.2.0",
     "@gdrjs/css": "0.2.0",
+    "@gdrjs/source1": "0.2.0",
     "@gmvjs/core": "0.1.2",
     "@gmvjs/source1": "0.1.2",
     "react": "^19.2.0",

@@ -1,5 +1,5 @@
 import { parseDemo, readDemoInfo } from '@gdrjs/core'
-import { cssEngine } from '@gdrjs/css'
+import { cssReplayEngine } from './css-engine'
 import { indexMotion, visible, type Match, type ParseMessage } from './replay'
 
 function send(message: ParseMessage, buffers: ArrayBuffer[] = []) {
@@ -9,10 +9,10 @@ function send(message: ParseMessage, buffers: ArrayBuffer[] = []) {
 self.onmessage = async ({ data: file }: MessageEvent<File>) => {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
-    const header = readDemoInfo(bytes, [cssEngine])
+    const header = readDemoInfo(bytes, [cssReplayEngine])
     if (header.game !== 'css') throw new Error('Expected a Counter-Strike: Source recording (cstrike).')
     let last = 0
-    const { info, players, frames, tracks, strings, rounds, events, warnings } = parseDemo(bytes, [cssEngine], {
+    const { info, players, frames, tracks, strings, rounds, events, warnings } = parseDemo(bytes, [cssReplayEngine], {
       sampleRate: 16,
       onProgress(done, total) {
         const progress = Math.min(99, Math.floor(done * 100 / total))

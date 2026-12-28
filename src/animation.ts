@@ -6,7 +6,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { Pose } from './replay'
 import { wardrobe } from './gear'
 
-const armTrack = /(?:_[LR]_(?:UpperArm|Forearm|Hand|Wrist|Ulna|Finger)|weapon_bone)/i
+const armTrack = /(?:Spine|Neck|Head|_[LR]_(?:Clavicle|UpperArm|Forearm|Hand|Wrist|Ulna|Finger)|weapon_bone)/i
 
 // Blender samples every node when exporting an action. Mask the partial sequences
 // so their unused reference-pose tracks cannot override a stride or the pelvis.
@@ -72,7 +72,7 @@ export function createActor(template: Group, team: number, clips: Clips, gear?: 
     active = []
     const { profile, age } = held.update(pose)
     const dying = pose.death !== undefined && clips.has('death')
-    const deathWeight = dying ? MathUtils.smoothstep(pose.death!, 0, 0.12) : 0
+    const deathWeight = dying ? MathUtils.smoothstep(pose.death!, 0, 0.45) : 0
     const live = 1 - deathWeight
     const fade = MathUtils.smoothstep(pose.sinceSample, 0, 0.0625)
     const change = pose.state !== pose.lastState || pose.crouched !== pose.priorCrouch
@@ -87,7 +87,9 @@ export function createActor(template: Group, team: number, clips: Clips, gear?: 
     }
     if (change && fade < 1) move(pose.lastState, pose.priorCrouch, (1 - fade) * ground, pose, time)
     move(pose.state, pose.crouched, (change ? fade : 1) * ground, pose, time)
-    if (dying) play('death', pose.death!, deathWeight)
+    // The full legacy death sequence includes an upright arms-up gesture.
+    // Blend directly into its authored fallen pose for a short visible collapse.
+    if (dying) play('death', clips.get('death')!.duration, deathWeight)
 
     const hold = 'hold_' + profile
     const upper = clips.has(hold) ? hold : 'neutral'

@@ -61,7 +61,8 @@ def actions(rig, clips):
         for suffix, direction in [("", "n"), ("_back", "s"), ("_left", "w"), ("_right", "e")]:
             sequences[move + suffix] = original + direction
     for profile in ("pistol", "m4", "mp5", "awp", "m3s90", "knife", "gren", "c4", "elites"):
-        sequences["hold_" + profile] = "@idle_upper_" + profile
+        neutral = "idle_" + profile + "_aim_neutral"
+        sequences["hold_" + profile] = neutral if neutral in clips else "@idle_upper_" + profile
 
     rig.animation_data_clear()
     for old in list(bpy.data.actions):
@@ -86,15 +87,20 @@ def actions(rig, clips):
         previous = {}
         # A representative upper-body pose is enough for each carried-object class.
         hold = label.startswith("hold_")
+        hands = clips.get("@idle_handpos_" + label[5:]) if hold else None
         frames = [0, 1] if hold else range(desc.frame_count)
         for frame in frames:
             index = desc.frame_count // 2 if hold else frame
             for joint in rig.pose.bones:
                 rest = bind[joint.name]
-                data = samples.get(joint.name)
+                # Aim-neutral clips carry the arms, but their fingers are the
+                # reference pose. Source layers a separate per-weapon hand grip.
+                grip = hands[1].get(joint.name) if hands else None
+                data = grip if grip is not None else samples.get(joint.name)
                 transform = rest
                 if data is not None:
-                    p, q = data["pos"][index], data["rot"][index]
+                    sample_index = 0 if grip is not None else index
+                    p, q = data["pos"][sample_index], data["rot"][sample_index]
                     rotation = Quaternion((q[3], *q[:3])).normalized()
                     location = Vector(p)
                     if additive:
@@ -204,6 +210,7 @@ def props(fs):
         names.append(key)
     if not names:
         raise RuntimeError("No compatible world models in the selected CS:S folder")
+    views(fs)
     dest = options.output.resolve() / "gear.glb"
     result = bpy.ops.export_scene.gltf(
         filepath=str(dest), export_format="GLB", export_yup=True, export_extras=True,
@@ -211,6 +218,68 @@ def props(fs):
     if "FINISHED" not in result:
         raise RuntimeError(f"Could not export {dest}")
     print("Exported GLB props:", len(names), sorted(names))
+
+
+def views(fs):
+    """Bake original first-person hands/weapons at their authored idle pose."""
+    from SourceIO.library.models.mdl.v44.mdl_file import MdlV44
+    from SourceIO.library.utils import MemoryBuffer
+
+    families = {"pist", "rif", "snip", "mach", "smg", "shot", "eq"}
+    aliases = {"glock18": "glock", "m3super90": "m3", "m249para": "m249",
+               "fraggrenade": "hegrenade"}
+    names = []
+    for entry in fs.browse_directory("models/weapons"):
+        if not entry.name.startswith("v_") or not entry.name.endswith(".mdl"):
+            continue
+        stem = Path(entry.name).stem[2:]
+        family, _, skin = stem.partition("_")
+        if family not in families and stem not in ("knife_t", "c4"):
+            continue
+        key = aliases.get(skin, skin) if family in families else stem
+        path = "models/weapons/" + entry.name
+        old = set(bpy.data.objects)
+        import_mdl(fs, path, material_simple_materials=True, mdl_import_animations=True)
+        added = set(bpy.data.objects) - old
+        rig = next((o for o in added if o.type == "ARMATURE"), None)
+        idle = next((a for a in bpy.data.actions if "idle" in a.name.lower()), None)
+        if not rig or not idle:
+            raise RuntimeError(f"No first-person idle pose in {path}")
+        rig.animation_data_create().action = idle
+        bpy.context.scene.frame_set(int(idle.frame_range[0]))
+        bpy.context.view_layer.update()
+        anchor = bpy.data.objects.new("css_view_" + key, None)
+        bpy.context.scene.collection.objects.link(anchor)
+        anchor["asset"] = key
+        anchor["firstPerson"] = True
+        # Bake skinning so the private pack stays small. Recoil is a seekable
+        # visual response to recorded shots, not reconstructed client animation.
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        for obj in added:
+            if obj.type != "MESH":
+                continue
+            mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), depsgraph=depsgraph)
+            baked = bpy.data.objects.new("view_" + key + "_mesh", mesh)
+            bpy.context.scene.collection.objects.link(baked)
+            baked.parent = anchor
+            baked.matrix_basis = obj.matrix_world.copy()
+        mdl = MdlV44.from_buffer(MemoryBuffer(bytes(fs.read_file_bytes(path))))
+        # CS:S view MDLs use numbered attachments: 1 is the muzzle, 2 the ejection point.
+        muzzle = next((a for a in mdl.attachments if a.name.lower() in ("1", "muzzle", "muzzle_flash")), None)
+        if muzzle:
+            bone = rig.pose.bones.get(mdl.bones[muzzle.parent_bone].name)
+            if bone:
+                point = bpy.data.objects.new("view_muzzle_" + key, None)
+                bpy.context.scene.collection.objects.link(point)
+                point.parent = anchor
+                point.location = rig.matrix_world @ bone.matrix @ Vector(muzzle.pos)
+                point["cosmeticFlash"] = True
+        for obj in added:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        for action in list(bpy.data.actions):
+            bpy.data.actions.remove(action)
+        names.append(key)
+    print("Exported first-person models:", len(names), sorted(names))
 
 
 game = mount(options.game.resolve())

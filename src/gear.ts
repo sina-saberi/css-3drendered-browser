@@ -4,12 +4,29 @@ import {
 } from 'three'
 import type { Pose } from './replay'
 
-function modelKey(value: string, team: number) {
+export function modelKey(value: string, team: number) {
   const id = value.trim().toLowerCase().replace(/^weapon_/, '')
   if (id === 'knife') return team === 2 ? 'knife_t' : 'knife_ct'
   if (id === 'mp5navy') return 'mp5'
   if (id === 'glock18') return 'glock'
   return id
+}
+
+const firearms = new Set(['ak47', 'aug', 'awp', 'deagle', 'elite', 'famas', 'fiveseven',
+  'g3sg1', 'galil', 'glock', 'm249', 'm3', 'm4a1', 'mac10', 'mp5', 'p228', 'p90',
+  'scout', 'sg550', 'sg552', 'tmp', 'ump45', 'usp', 'xm1014'])
+
+export function firingAge(pose: Pose) {
+  const key = modelKey(pose.item || pose.shot?.item || '', pose.team)
+  return pose.death === undefined && pose.shot && firearms.has(key)
+    && modelKey(pose.shot.item, pose.team) === key ? pose.shot.age : undefined
+}
+
+export function recoil(pose: Pose | undefined) {
+  const age = pose && firingAge(pose)
+  if (age === undefined || age < 0 || age > 0.22) return 0
+  // Absolute demo time makes pause, reverse seeking and speed changes agree.
+  return Math.sin(Math.min(1, age / 0.035) * Math.PI / 2) * Math.pow(1 - age / 0.22, 2)
 }
 
 export function wardrobe(root: Object3D, team: number, pack?: Group) {
@@ -40,6 +57,9 @@ export function wardrobe(root: Object3D, team: number, pack?: Group) {
       const socket = bones.get(PropertyBinding.sanitizeNodeName(source.userData.socket))
       if (!socket) return
       equipped = source.clone()
+      // Geometry was exported in glTF Y-up, but the animated socket is a
+      // bone-local Source frame. Undo only the geometry's root-axis conversion.
+      equipped.rotation.x = Math.PI / 2
       socket.add(equipped)
       items.set(key, equipped)
     }
